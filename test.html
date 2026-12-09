@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>자체 점검</title>
+<pre id="out">실행 중…</pre>
+<script src="core.js"></script>
+<script>
+// 횟수 계산 규칙 자체 점검(가상 데이터). 열어서 모두 PASS면 정상.
+const results = [];
+const eq = (name, got, want) => results.push(`${JSON.stringify(got) === JSON.stringify(want) ? 'PASS' : 'FAIL'}  ${name}  got=${JSON.stringify(got)}${JSON.stringify(got) === JSON.stringify(want) ? '' : ' want=' + JSON.stringify(want)}`);
+
+eq('결석기간 하루', parsePeriod('2026년  12 월 8 일  화요일   ～  12 월 8 일  화요일   (   1 일간)'), { start: '2026-12-08', end: '2026-12-08' });
+eq('결석기간 해 넘김', parsePeriod('2026년 12 월 28 일 월요일 ～ 1 월 2 일 토요일'), { start: '2026-12-28', end: '2027-01-02' });
+const p = { start: '2026-12-07', end: '2026-12-22' };
+eq('요일 수업일은 기간 안 날짜로 펼침(월)', expandDay('월', p), ['2026-12-07', '2026-12-14', '2026-12-21']);
+eq('날짜 수업일', expandDay('12/8', p), ['2026-12-08']);
+eq('해 넘김 날짜', expandDay('1/2', { start: '2026-12-28', end: '2027-01-02' }), ['2027-01-02']);
+eq('학기 구분', ['2026-03-02', '2026-08-31', '2026-12-08', '2027-02-10'].map(semester), ['2026-1', '2026-1', '2026-2', '2026-2']);
+eq('과목 묶기', ['셀프디자인(이미지 퍼스널리티)', '커리어디자인(디지털시대의 자기PR 2)', '게임 알고리즘'].map(subjectKey), ['셀프디자인', '커리어디자인', '게임알고리즘']);
+
+const f = (file, rows) => ({ file, id: '2099000001', name: '가나다', rows: rows.map(([subject, dates]) => ({ subject, key: subjectKey(subject), dates })) });
+const t = tally([
+  f('a', [['3D모델링', ['2026-10-20']]]),
+  f('b', [['3D모델링', ['2026-12-08']], ['셀프디자인(가)', ['2026-12-08']]]),
+  f('c', [['3D모델링', ['2026-12-08']], ['셀프디자인(나)', ['2026-12-15']]]), // 같은 날짜 서식이 또 있음
+  f('d', [['3D모델링', ['2026-05-04']]]),                                       // 1학기는 따로 센다
+]);
+eq('같은 날짜 두 서식은 한 번만', countOf(t, '2099000001', '2026-12-10', '3D모델링'), 2);
+eq('겹친 날짜의 서식 목록', t.get('2099000001|2026-2|3D모델링').dates.get('2026-12-08'), ['b', 'c']);
+eq('괄호 주제 달라도 같은 과목', countOf(t, '2099000001', '2026-12-10', '셀프디자인'), 2);
+eq('다른 학기는 따로', countOf(t, '2099000001', '2026-05-10', '3D모델링'), 1);
+
+eq('하루짜리 줄', toFormRows([{ subject: 'A', prof: 'P', time: '2~4', date: '2026-12-08' }]), [{ subject: 'A', prof: 'P', time: '2~4', day: '12/8' }]);
+eq('여러 주는 요일로', toFormRows([{ subject: 'A', prof: 'P', time: '6~8', date: '2026-12-14' }, { subject: 'A', prof: 'P', time: '6~8', date: '2026-12-07' }]), [{ subject: 'A', prof: 'P', time: '6~8', day: '월' }]);
+eq('결석기간 문장', periodText('2026-12-08', '2026-12-08'), '2026년  12 월 8 일  화요일   ～  12 월 8 일  화요일   (   1 일간)');
+eq('파일 이름(하루)', fileNameFor({ name: '홍길동', start: '2026-12-08', end: '2026-12-08' }), '2026학년도 12월 출석인정허가원 양식(홍길동 ,8일).hwpx');
+eq('파일 이름(기간)', fileNameFor({ name: '김철수', start: '2026-12-07', end: '2026-12-22' }), '2026학년도 12월 출석인정허가원 양식(김철수 ,7~22일).hwpx');
+eq('파일 이름(1~2월은 전 학년도)', fileNameFor({ name: '가', start: '2027-02-03', end: '2027-02-03' }), '2026학년도 2월 출석인정허가원 양식(가 ,3일).hwpx');
+
+const fail = results.filter(r => r.startsWith('FAIL')).length;
+document.getElementById('out').textContent = `${fail ? `실패 ${fail}개` : '모두 통과'} (${results.length}개)\n\n` + results.join('\n');
+</script>

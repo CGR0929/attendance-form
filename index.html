@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>출석인정허가원 작성 · 횟수 확인</title>
+<style>
+  :root { --line:#d9dce1; --muted:#667; --red:#c62828; --redbg:#fdecea; --yel:#8a6100; --yelbg:#fff6d6; --ok:#1b6e3a; --blue:#1f5fbf; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color:#222; background:#f5f6f8; font-size:15px; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 7px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background: var(--blue); color:#fff; border-color: var(--blue); }
+  button:disabled { opacity:.5; cursor: default; }
+  input, select { font: inherit; padding: 7px 9px; border:1px solid var(--line); border-radius:6px; }
+  label { display:inline-flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); margin: 0 10px 10px 0; }
+  label input { color:#222; font-size:15px; }
+  .row { display:flex; flex-wrap:wrap; align-items:flex-end; }
+  .day { border-top:1px solid var(--line); padding: 12px 0 4px; }
+  .day h3 { font-size: 15px; margin: 0 0 8px; }
+  .cand { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:6px; }
+  .cand:hover { background:#f3f6fb; }
+  .cand input { width:18px; height:18px; }
+  .cand .name { font-weight: 600; }
+  .tag { font-size:12px; padding:2px 7px; border-radius:10px; background:#eef1f5; color:#445; white-space:nowrap; }
+  .tag.red { background:var(--redbg); color:var(--red); } .tag.yel { background:var(--yelbg); color:var(--yel); } .tag.ok { background:#e6f4ea; color:var(--ok); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .add { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0 36px; }
+  .add input { width: 150px; padding:5px 7px; font-size:14px; }
+  .msg { padding:10px 12px; border-radius:7px; margin:10px 0 0; }
+  .msg.red { background:var(--redbg); color:var(--red); } .msg.yel { background:var(--yelbg); color:var(--yel); } .msg.ok { background:#e6f4ea; color:var(--ok); }
+  table { width:100%; border-collapse: collapse; font-size:14px; }
+  th, td { border-bottom:1px solid var(--line); padding:7px 6px; text-align:left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.red td { background: var(--redbg); } tr.yel td { background: var(--yelbg); }
+  details summary { cursor:pointer; color: var(--muted); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>출석인정허가원 작성 · 횟수 확인</h1>
+  <p class="sub">학생과 날짜, 수업만 고르면 서식(hwpx)을 만들어 그 달 폴더에 저장해요. 과목별 인정 횟수는 학기마다 학생 1명당 최대 2회예요.</p>
+
+  <section id="folderBox">
+    <h2>1. 폴더 연결</h2>
+    <p id="noApi" class="msg red" hidden>이 브라우저에서는 폴더를 열 수 없어요. 크롬이나 엣지에서 열어 주세요.</p>
+    <div class="row" style="gap:8px">
+      <button id="pickBtn" class="primary">출석인정허가원 폴더 고르기</button>
+      <button id="reBtn" hidden></button>
+    </div>
+    <p class="muted" style="margin:10px 0 0">예: 문서 › 2026학년도 › 기타 › <b>출석인정허가원</b> (3월·4월… 폴더가 들어 있는 폴더). 파일은 이 PC 밖으로 나가지 않아요.</p>
+    <p id="scanMsg" class="msg ok" hidden></p>
+  </section>
+
+  <section id="formBox" hidden>
+    <h2>2. 서식 작성</h2>
+    <div class="row">
+      <label>성명 <input id="name" list="students" autocomplete="off" style="width:130px"></label>
+      <label>학번 <input id="sid" style="width:130px"></label>
+      <label>학년 <input id="grade" style="width:60px"></label>
+      <label>반 <input id="cls" style="width:60px"></label>
+      <datalist id="students"></datalist>
+    </div>
+    <div class="row">
+      <label>결석 시작일 <input id="start" type="date"></label>
+      <label>결석 종료일 <input id="end" type="date"></label>
+    </div>
+    <div id="days"></div>
+    <div id="warn"></div>
+    <div class="row" style="margin-top:14px; gap:10px; align-items:center">
+      <button id="saveBtn" class="primary">서식 만들어 저장</button>
+      <span id="fileName" class="muted"></span>
+    </div>
+    <div id="saveMsg"></div>
+  </section>
+
+  <section id="statusBox" hidden>
+    <h2>3. 이번 학기 현황 <select id="sem" style="margin-left:8px; font-size:14px"></select></h2>
+    <div id="status"></div>
+  </section>
+</main>
+
+<script src="jszip.min.js"></script>
+<script src="core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = fromDate(new Date());
+let root = null, forms = [], failed = [], counts = new Map(), template = null;
+let checked = new Set(), extras = [], students = new Map();
+
+// ---------- 폴더 기억(IndexedDB) ----------
+function kv(mode, fn) {
+  return new Promise((res, rej) => {
+    const o = indexedDB.open('chulseok', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('kv');
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => {
+      const tx = o.result.transaction('kv', mode), r = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => res(r.result); tx.onerror = () => rej(tx.error);
+    };
+  });
+}
+
+async function* walk(dir, path = '') {
+  for await (const [name, h] of dir.entries()) {
+    if (name.startsWith('~') || name.startsWith('.')) continue;
+    if (h.kind === 'directory') yield* walk(h, path + name + '/');
+    else if (/\.hwpx$/i.test(name)) yield { h, file: path + name };
+  }
+}
+
+async function useFolder(handle) {
+  root = handle;
+  $('scanMsg').hidden = false; $('scanMsg').className = 'msg'; $('scanMsg').textContent = '서식을 읽는 중…';
+  forms = []; failed = []; template = null;
+  let newest = null;
+  for await (const { h, file } of walk(root)) {
+    try {
+      const f = await h.getFile();
+      const form = await readForm(await f.arrayBuffer(), file);
+      forms.push(form);
+      if (!newest || f.lastModified > newest.t) newest = { t: f.lastModified, h };
+    } catch (e) { failed.push({ file, error: e.message }); }
+  }
+  template = newest && newest.h;
+  counts = tally(forms);
+  students = new Map();
+  for (const f of [...forms].sort((a, b) => a.start.localeCompare(b.start))) students.set(f.name, f); // 같은 이름이면 가장 최근 서식 정보
+  $('students').innerHTML = [...students.values()].map(f => `<option value="${esc(f.name)}">${esc(`${f.grade}학년 ${f.cls}반 ${f.id}`)}</option>`).join('');
+  const m = $('scanMsg');
+  m.className = template ? 'msg ok' : 'msg red';
+  m.innerHTML = template
+    ? `<b>${esc(root.name)}</b> 폴더에서 서식 ${forms.length}개를 읽었어요.` + (failed.length ? ` 읽지 못한 파일 ${failed.length}개는 아래 현황에 있어요.` : '')
+    : '이 폴더에서 읽을 수 있는 출석인정허가원(hwpx)을 찾지 못했어요. 서식 틀로 쓸 hwpx가 하나 이상 있어야 해요.';
+  $('formBox').hidden = $('statusBox').hidden = !template;
+  $('reBtn').hidden = true;
+  renderSemesters(); render();
+}
+
+async function pick() {
+  try {
+    const h = await showDirectoryPicker({ id: 'chulseok', mode: 'readwrite' });
+    await kv('readwrite', s => s.put(h, 'root'));
+    await useFolder(h);
+  } catch (e) { if (e.name !== 'AbortError') alert(e.message); }
+}
+
+// ---------- 화면 ----------
+const stuKey = () => $('sid').value.replace(/\s/g, '') || $('name').value.replace(/\s/g, '');
+const candKey = c => `${c.date}|${c.subject}|${c.prof}|${c.time}`;
+const startNum = t => parseInt(t, 10) || 99;
+
+// 그 요일에 이번 학기 서식에 나온 수업들. 이 학생이 들었던 수업 → 같은 반 → 같은 학년 순.
+function candidates(date) {
+  const sem = semester(date), wd = weekday(date), me = stuKey(), g = $('grade').value.trim(), c = $('cls').value.trim();
+  const map = new Map();
+  for (const f of forms) for (const r of f.rows) {
+    if (!r.dates.some(d => semester(d) === sem && weekday(d) === wd)) continue;
+    const k = `${r.key}|${r.prof}|${r.time}`; // "게임 알고리즘"과 "게임알고리즘"은 한 줄로
+    const e = map.get(k) || { date, subject: r.subject, prof: r.prof, time: r.time, mine: false, sameCls: false, sameGrade: false };
+    if (r.subject.length < e.subject.length) e.subject = r.subject;
+    e.mine ||= studentKey(f) === me;
+    e.sameGrade ||= f.grade === g;
+    e.sameCls ||= f.grade === g && f.cls === c;
+    map.set(k, e);
+  }
+  const list = [...map.values()].filter(e => e.mine || e.sameGrade || !g);
+  list.sort((a, b) => (b.mine - a.mine) || (b.sameCls - a.sameCls) || startNum(a.time) - startNum(b.time));
+  return list.concat(extras.filter(x => x.date === date));
+}
+
+function dayList() {
+  const s = $('start').value, e = $('end').value || s;
+  if (!s || e < s) return [];
+  return daysBetween(s, e).slice(0, 62);
+}
+
+function picks() {
+  const all = dayList().flatMap(candidates);
+  return all.filter(c => checked.has(candKey(c)));
+}
+
+// 고른 과목마다 "이번 학기 몇 번째인지"
+function judge(list) {
+  const me = stuKey(), run = new Map(), out = new Map();
+  for (const p of [...list].sort((a, b) => a.date.localeCompare(b.date))) {
+    const e = counts.get(`${me}|${semester(p.date)}|${subjectKey(p.subject)}`);
+    const dupFiles = e && e.dates.get(p.date);
+    const k = `${semester(p.date)}|${subjectKey(p.subject)}`;
+    const n = (run.get(k) ?? (e ? e.dates.size : 0)) + (dupFiles ? 0 : 1);
+    run.set(k, n);
+    out.set(candKey(p), { n, dupFiles });
+  }
+  return out;
+}
+
+function tagFor(j) {
+  if (!j) return '';
+  if (j.dupFiles) return `<span class="tag red">이 날짜는 이미 서식 있음: ${esc(j.dupFiles.join(', '))}</span>`;
+  if (j.n > MAX_PER_SUBJECT) return `<span class="tag red">이번 학기 ${j.n}회째 · ${MAX_PER_SUBJECT}회 초과</span>`;
+  if (j.n === MAX_PER_SUBJECT) return `<span class="tag yel">이번 학기 ${j.n}회째 · 마지막</span>`;
+  return `<span class="tag ok">이번 학기 ${j.n}회째</span>`;
+}
+
+function render() {
+  if (!template) return;
+  const days = dayList(), chosen = picks(), j = judge(chosen);
+  $('days').innerHTML = days.map(date => {
+    const list = candidates(date);
+    const wd = weekday(date);
+    if (!list.length && (wd === '토' || wd === '일')) return '';
+    return `<div class="day"><h3>${md(date)} (${wd})</h3>` +
+      (list.length ? list.map(c => {
+        const k = candKey(c);
+        return `<label class="cand" style="flex-direction:row;color:#222;font-size:15px;margin:0">
+          <input type="checkbox" data-k="${esc(k)}" ${checked.has(k) ? 'checked' : ''}>
+          <span class="name">${esc(c.subject)}</span><span>${esc(c.prof)}</span><span class="muted">${esc(c.time)}교시</span>
+          ${c.mine ? '<span class="tag">이 학생이 들은 수업</span>' : c.sameCls ? '<span class="tag">같은 반</span>' : ''}
+          ${checked.has(k) ? tagFor(j.get(k)) : ''}</label>`;
+      }).join('') : `<p class="muted" style="margin:0 0 4px">이번 학기 이 요일 수업 기록이 없어요. 아래에 직접 넣어 주세요.</p>`) +
+      `<div class="add" data-date="${date}"><input placeholder="과목명"><input placeholder="담당교수" style="width:100px"><input placeholder="교시 (예: 2~4)" style="width:110px"><button type="button" data-add="${date}">과목 추가</button></div></div>`;
+  }).join('') || '<p class="muted">결석 시작일을 골라 주세요.</p>';
+
+  const rows = toFormRows(chosen);
+  const msgs = [];
+  if (rows.length > SUBJECT_ROWS.length) msgs.push(['red', `과목 줄이 ${rows.length}개예요. 서식에는 ${SUBJECT_ROWS.length}줄까지만 들어가니 기간을 나눠 서식 두 장으로 만들어 주세요.`]);
+  const over = chosen.filter(p => j.get(candKey(p)).n > MAX_PER_SUBJECT && !j.get(candKey(p)).dupFiles);
+  if (over.length) msgs.push(['red', `2회를 넘는 과목: ${[...new Set(over.map(p => p.subject))].join(', ')}`]);
+  const dup = chosen.filter(p => j.get(candKey(p)).dupFiles);
+  if (dup.length) msgs.push(['red', `이미 같은 날짜로 낸 서식이 있는 과목: ${[...new Set(dup.map(p => `${p.subject} ${md(p.date)}`))].join(', ')}`]);
+  const same = forms.filter(f => studentKey(f) === stuKey() && f.start <= ($('end').value || $('start').value) && f.end >= $('start').value);
+  if (same.length && !dup.length) msgs.push(['yel', `이 학생은 이 기간에 이미 낸 서식이 있어요: ${same.map(f => f.file).join(', ')}`]);
+  $('warn').innerHTML = msgs.map(([c, t]) => `<p class="msg ${c}">${esc(t)}</p>`).join('');
+
+  const ok = chosen.length && rows.length <= SUBJECT_ROWS.length && $('name').value.trim() && $('start').value;
+  $('saveBtn').disabled = !ok;
+  $('fileName').textContent = ok ? `${$('start').value.slice(5, 7).replace(/^0/, '')}월 폴더 › ${fileNameFor(formData())}` : '';
+}
+
+function formData() {
+  const start = $('start').value, end = $('end').value || start;
+  return { name: $('name').value.replace(/\s/g, ''), id: $('sid').value.trim(), grade: $('grade').value.trim(), cls: $('cls').value.trim(), start, end, picks: picks() };
+}
+
+// 이 학생이 그 요일에 들었던 수업은 미리 체크한다. 기간만 바뀌면 이미 고른 것은 그대로 둔다.
+function precheck(reset) {
+  const keep = new Set();
+  for (const d of dayList()) for (const c of candidates(d)) {
+    const k = candKey(c);
+    if (c.mine || (!reset && checked.has(k))) keep.add(k);
+  }
+  checked = keep; render();
+}
+
+async function save() {
+  const d = formData();
+  if (!d.id || !d.grade || !d.cls) return alert('학번·학년·반을 채워 주세요.');
+  const j = judge(d.picks), bad = d.picks.filter(p => j.get(candKey(p)).n > MAX_PER_SUBJECT || j.get(candKey(p)).dupFiles);
+  if (bad.length && !confirm('2회를 넘거나 이미 서식이 있는 과목이 있어요. 그래도 저장할까요?')) return;
+  try {
+    if ((await root.queryPermission({ mode: 'readwrite' })) !== 'granted' &&
+        (await root.requestPermission({ mode: 'readwrite' })) !== 'granted') return alert('폴더에 저장할 권한이 없어요.');
+    const bytes = await buildForm(await (await template.getFile()).arrayBuffer(), d);
+    const dir = await root.getDirectoryHandle(`${+d.start.slice(5, 7)}월`, { create: true });
+    let name = fileNameFor(d);
+    for (let i = 2; await dir.getFileHandle(name).then(() => true, () => false); i++) name = fileNameFor(d).replace(/\.hwpx$/, ` (${i}).hwpx`);
+    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await w.write(bytes); await w.close();
+    for (const id of ['name', 'sid', 'grade', 'cls']) $(id).value = '';
+    checked = new Set(); extras = [];
+    await useFolder(root);
+    $('saveMsg').innerHTML = `<p class="msg ok">저장했어요: ${esc(dir.name)} › ${esc(name)}<br>한글에서 열어 확인하고 결석사유 칸을 체크해 주세요.</p>`;
+  } catch (e) { $('saveMsg').innerHTML = `<p class="msg red">저장하지 못했어요: ${esc(e.message)}</p>`; }
+}
+
+// ---------- 현황 ----------
+function renderSemesters() {
+  const sems = [...new Set([...counts.values()].map(e => e.sem))].sort().reverse();
+  const cur = semester(today);
+  if (!sems.includes(cur)) sems.unshift(cur);
+  $('sem').innerHTML = sems.map(s => `<option value="${s}" ${s === cur ? 'selected' : ''}>${semesterLabel(s)}</option>`).join('');
+  renderStatus();
+}
+
+function renderStatus() {
+  const sem = $('sem').value;
+  const list = [...counts.values()].filter(e => e.sem === sem && e.dates.size >= MAX_PER_SUBJECT)
+    .sort((a, b) => b.dates.size - a.dates.size || a.student.name.localeCompare(b.student.name));
+  const overlaps = [...counts.values()].filter(e => e.sem === sem).flatMap(e =>
+    [...e.dates].filter(([, files]) => new Set(files).size > 1).map(([d, files]) => ({ e, d, files: [...new Set(files)] })));
+  const problems = forms.filter(f => f.problems.length);
+  $('status').innerHTML =
+    `<table><tr><th>성명</th><th>학번</th><th>과목</th><th>횟수</th><th>인정받은 날</th></tr>` +
+    (list.map(e => `<tr class="${e.dates.size > MAX_PER_SUBJECT ? 'red' : 'yel'}"><td>${esc(e.student.name)}</td><td>${esc(e.student.id)}</td><td>${esc(e.subject)}</td>
+      <td>${e.dates.size}회${e.dates.size > MAX_PER_SUBJECT ? ' (초과)' : ' (더 못 받음)'}</td><td>${[...e.dates.keys()].sort().map(md).join(', ')}</td></tr>`).join('')
+      || `<tr><td colspan="5" class="muted">2회에 닿은 과목이 없어요.</td></tr>`) + `</table>` +
+    (overlaps.length ? `<p class="msg red">같은 날짜·같은 과목이 서식 두 장 이상에 있어요(한 번만 셌어요):<br>${overlaps.map(o => esc(`${o.e.student.name} ${o.e.subject} ${md(o.d)} — ${o.files.join(' / ')}`)).join('<br>')}</p>` : '') +
+    (problems.length ? `<details style="margin-top:12px"><summary>내용을 확인해 볼 서식 ${problems.length}개</summary><ul>${problems.map(f => `<li>${esc(f.file)}: ${esc(f.problems.join(' / '))}</li>`).join('')}</ul></details>` : '') +
+    (failed.length ? `<details style="margin-top:8px" open><summary>읽지 못한 파일 ${failed.length}개 (횟수에 안 들어감)</summary><ul>${failed.map(f => `<li>${esc(f.file)}: ${esc(f.error)}</li>`).join('')}</ul></details>` : '');
+}
+
+// ---------- 이벤트 ----------
+$('pickBtn').onclick = pick;
+$('reBtn').onclick = async () => {
+  const h = await kv('readonly', s => s.get('root'));
+  if ((await h.requestPermission({ mode: 'readwrite' })) === 'granted') useFolder(h);
+};
+$('name').addEventListener('input', () => {
+  // shortcut: 동명이인이면 가장 최근 서식의 학생 정보로 채운다. 학번은 화면에서 고쳐 쓰면 된다.
+  const f = students.get($('name').value.replace(/\s/g, ''));
+  if (f) { $('sid').value = f.id; $('grade').value = f.grade; $('cls').value = f.cls; }
+  precheck(true);
+});
+for (const id of ['sid', 'grade', 'cls']) $(id).addEventListener('input', () => precheck(true));
+$('start').addEventListener('change', () => { if (!$('end').value || $('end').value < $('start').value) $('end').value = $('start').value; precheck(); });
+$('end').addEventListener('change', () => precheck());
+$('days').addEventListener('change', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  e.target.checked ? checked.add(k) : checked.delete(k);
+  render();
+});
+$('days').addEventListener('click', e => {
+  const date = e.target.dataset.add; if (!date) return;
+  const [subject, prof, time] = [...e.target.parentElement.querySelectorAll('input')].map(i => i.value.trim());
+  if (!subject) return alert('과목명을 적어 주세요.');
+  const c = { date, subject, prof, time, mine: false };
+  extras.push(c); checked.add(candKey(c)); render();
+});
+$('saveBtn').onclick = save;
+$('sem').onchange = renderStatus;
+$('start').value = $('end').value = today;
+
+(async () => {
+  if (!window.showDirectoryPicker) { $('noApi').hidden = false; $('pickBtn').disabled = true; return; }
+  const h = await kv('readonly', s => s.get('root')).catch(() => null);
+  if (!h) return;
+  if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') return useFolder(h);
+  $('reBtn').hidden = false; $('reBtn').textContent = `지난번 폴더 다시 열기 (${h.name})`;
+})();
+</script>
+</body>
+</html>

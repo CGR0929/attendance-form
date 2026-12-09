@@ -67,6 +67,35 @@ const paras = tc => kids(kids(tc, 'subList')[0], 'p');
 // 한 칸 안에서 줄이 나뉜 글자(예: "셀프디자인(" + "이미지 퍼스널리티)")는 이어 붙인다
 const cellText = tc => paras(tc).map(p => p.textContent).join('').trim();
 
+// 칸·문단 안 글자를 text 하나로 바꾼다(첫 글자 조각에 넣고 나머지 조각은 지움). text가 비면 글자 조각을 모두 지운다.
+function replaceText(el, text) {
+  const ts = Array.from(el.getElementsByTagNameNS(HP, 't'));
+  if (!text) return ts.forEach(t => t.remove());
+  if (!ts.length) return;
+  ts[0].textContent = text;
+  ts.slice(1).forEach(t => t.remove());
+}
+
+const cellsOf = tbl => kids(tbl, 'tr').flatMap(tr => kids(tr, 'tc')).map(tc => {
+  const a = kids(tc, 'cellAddr')[0];
+  return { tc, r: +a.getAttribute('rowAddr'), c: +a.getAttribute('colAddr') };
+});
+
+// 틀로 쓰는 서식은 지난 학생 것이라, 학생 칸 말고도 남아 있을 수 있는 것을 비운다:
+// 결석사유 체크, 결재 칸, 신청일·신청자 줄
+function cleanTemplate(doc, cell, year) {
+  const tbls = Array.from(doc.getElementsByTagNameNS(HP, 'tbl'));
+  const reason = tbls.find(t => t.getAttribute('rowCnt') === '6');
+  if (reason) for (const { tc, r, c } of cellsOf(reason)) if (r >= 1 && (c === 0 || c === 4)) replaceText(tc, '□');
+  const sign = tbls.find(t => t.getAttribute('rowCnt') === '2');
+  if (sign) for (const { tc, r, c } of cellsOf(sign)) if (r === 1 && c >= 2) replaceText(tc, '');
+  for (const p of paras(cell(12, 0))) {
+    const s = p.textContent;
+    if (/신\s*청\s*자/.test(s)) replaceText(p, '신  청  자:                   (인)');
+    else if (/년.*월.*일/.test(s)) replaceText(p, `${year}년      월      일`);
+  }
+}
+
 function setCellText(tc, text) {
   const [first, ...rest] = paras(tc);
   rest.forEach(p => p.remove());
@@ -178,6 +207,7 @@ async function buildForm(template, d) {
   const set = (r, c, v) => setCellText(cell(r, c), v);
   const rows = toFormRows(d.picks);
   if (rows.length > SUBJECT_ROWS.length) throw new Error(`과목 줄이 ${rows.length}개예요. 서식에는 ${SUBJECT_ROWS.length}줄까지만 들어가요.`);
+  cleanTemplate(doc, cell, parts(d.start)[0]);
   set(1, col.grade, d.grade); set(1, col.id, d.id); set(1, col.cls, d.cls); set(1, col.name, d.name);
   set(3, 1, periodText(d.start, d.end));
   SUBJECT_ROWS.forEach((r, i) => {

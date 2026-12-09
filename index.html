@@ -275,7 +275,7 @@ async function save() {
     for (const id of ['name', 'sid', 'grade', 'cls']) $(id).value = '';
     checked = new Set(); extras = [];
     await useFolder(root);
-    $('saveMsg').innerHTML = `<p class="msg ok">저장했어요: ${esc(dir.name)} › ${esc(name)}<br>한글에서 열어 확인하고 결석사유 칸을 체크해 주세요.</p>`;
+    $('saveMsg').innerHTML = `<p class="msg ok">저장했어요: ${esc(dir.name)} › ${esc(name)}<br>한글에서 열어 내용을 확인해 주세요.</p>`;
   } catch (e) { $('saveMsg').innerHTML = `<p class="msg red">저장하지 못했어요: ${esc(e.message)}</p>`; }
 }
 

@@ -140,16 +140,92 @@ function parseFormXml(xml, file) {
     file, grade: t(1, col.grade), id: t(1, col.id).replace(/\s/g, ''), cls: t(1, col.cls), name: t(1, col.name).replace(/\s/g, ''),
     ...period, rows: [], problems: [],
   };
-  for (const r of SUBJECT_ROWS) {
-    const subject = t(r, col.subject);
-    if (!subject) continue;
-    const day = t(r, col.day);
+  // red: 횟수에서 빠지거나 따로 세어지는 문제, 아니면 내용만 확인
+  const issue = (red, msg) => form.problems.push({ red, msg });
+  if (!form.id) issue(true, '학번 칸이 비어 있어요 (이 학생의 다른 서식과 따로 세어져요)');
+  const blankInfo = [['성명', form.name], ['학년', form.grade], ['반', form.cls]].filter(([, v]) => !v).map(([k]) => k);
+  if (blankInfo.length) issue(false, `${blankInfo.join('·')} 칸이 비어 있어요`);
+  const said = t(3, 1).match(/\(\s*(\d+)\s*일\s*간\s*\)/), n = daysBetween(period.start, period.end).length;
+  if (said && +said[1] !== n) issue(false, `결석기간이 ${n}일인데 "(${said[1]}일간)"으로 적혀 있어요`);
+  SUBJECT_ROWS.forEach((r, i) => {
+    const subject = t(r, col.subject), prof = t(r, col.prof), day = t(r, col.day), time = t(r, col.time);
+    if (!subject) {
+      if (prof || day || time) issue(true, `${i + 1}번째 과목 줄에 과목명이 없어 횟수에서 빠졌어요 (${[prof, day, time].filter(Boolean).join(' · ')})`);
+      return;
+    }
     const dates = expandDay(day, period);
-    if (!dates.length) form.problems.push(`${subject}: 수업일 "${day}"을 날짜로 바꾸지 못해 횟수에서 빠졌어요`);
-    else if (dates.some(d => d < period.start || d > period.end)) form.problems.push(`${subject}: 수업일 "${day}"이 결석기간 밖이에요`);
-    form.rows.push({ subject, key: subjectKey(subject), prof: t(r, col.prof), day, time: t(r, col.time), dates });
-  }
+    if (!dates.length) issue(true, day ? `${subject}: 수업일 "${day}"을 날짜로 바꾸지 못해 횟수에서 빠졌어요` : `${subject}: 수업일 칸이 비어 있어 횟수에서 빠졌어요`);
+    else if (dates.some(d => d < period.start || d > period.end)) issue(false, `${subject}: 수업일 "${day}"이 결석기간 밖이에요`);
+    const blank = [['담당교수', prof], ['수업일', day || !dates.length], ['수업시간', time]].filter(([, v]) => !v).map(([k]) => k);
+    if (blank.length) issue(false, `${subject}: ${blank.join('·')} 칸이 비어 있어요`);
+    form.rows.push({ subject, key: subjectKey(subject), prof, day, time, dates });
+  });
+  if (!form.rows.length) issue(true, '과목이 하나도 없어 횟수에 안 들어가요');
   return form;
+}
+
+// ---------- 확인이 필요한 서식 ----------
+// 파일 이름에서 성명·월·날짜를 읽는다. 예: "10월/2026학년도 10월 출석인정허가원 양식(홍길동 ,14일).hwpx",
+// "3월/2026학년도 출석인정허가원_홍길동(17~20).hwpx", "(홍길동 ,23,24,25일)", "(홍길동 ,11월30일~12월2일)"
+function fileNameInfo(path) {
+  const segs = path.split('/');
+  const base = segs.pop().replace(/\.hwpx?$/i, '').replace(/\s*\(\d+\)\s*$/, ''); // 끝의 " (2)"는 같은 이름 피하려 붙인 번호
+  const month = +((base.match(/(\d{1,2})\s*월/) || (segs.at(-1) || '').match(/^(\d{1,2})\s*월/) || [])[1] || 0);
+  const rest = base.replace(/\d+\s*학년도|\d+\s*월|출석\s*인정\s*허가원|양식/g, ' ');
+  const name = (rest.match(/[가-힣]{2,5}/) || [''])[0];
+  const paren = [...base.matchAll(/\(([^()]*)\)/g)].at(-1);
+  const days = paren ? [...paren[1].replace(/\d+\s*월/g, ' ').matchAll(/\d+/g)].map(m => +m[0]) : [];
+  return { name, month, days };
+}
+
+const span = f => f.start === f.end ? md(f.start) : `${md(f.start)}~${md(f.end)}`;
+
+// 값이 다른 서식들 가운데 수가 적은 쪽(수가 같으면 모두)과, 그 서식에서 본 다른 값들
+function minority(list, key) {
+  const groups = new Map();
+  for (const f of list) groups.set(key(f), [...(groups.get(key(f)) || []), f]);
+  if (groups.size < 2) return [];
+  const top = Math.max(...[...groups.values()].map(g => g.length));
+  const tie = [...groups.values()].every(g => g.length === top);
+  return list.filter(f => tie || groups.get(key(f)).length < top).map(f => [f, [...groups.keys()].filter(v => v !== key(f))]);
+}
+
+// 폴더 전체를 보고 고칠 서식을 모은다 → [{ file, red, msg }]
+function checkForms(forms, failed) {
+  const out = [], add = (file, red, msg) => out.push({ file, red, msg });
+  const q = vs => vs.map(v => `"${v || '빈칸'}"`).join(', ');
+  for (const { file, error } of failed) add(file, true, /[가-힣]/.test(error) ? error : `파일을 열 수 없어요(깨졌거나 hwpx가 아님): ${error}`);
+  for (const f of forms) {
+    for (const p of f.problems) add(f.file, p.red, p.msg);
+    const fn = fileNameInfo(f.file);
+    if (fn.name && f.name && fn.name !== f.name) add(f.file, true, `파일 이름은 "${fn.name}"인데 서식 성명은 "${f.name}"이에요 (지금은 ${f.name} 횟수로 세었어요)`);
+    const [, sm, sd] = parts(f.start), [, em] = parts(f.end);
+    const inPeriod = new Set(daysBetween(f.start, f.end).map(d => parts(d)[2]));
+    const badMonth = fn.month && fn.month !== sm && fn.month !== em;
+    const badDays = fn.days.length && !(fn.days.includes(sd) && fn.days.every(d => inPeriod.has(d)));
+    if (badMonth || badDays) {
+      const said = [fn.month && `${fn.month}월`, fn.days.length && `${fn.days.join(',')}일`].filter(Boolean).join(' ');
+      add(f.file, false, `파일 이름·폴더의 날짜(${said})와 서식 결석기간(${span(f)})이 달라요`);
+    }
+  }
+  const byId = new Map(), byName = new Map();
+  for (const f of forms) {
+    if (f.id) byId.set(f.id, [...(byId.get(f.id) || []), f]);
+    if (f.id && f.name) byName.set(f.name, [...(byName.get(f.name) || []), f]);
+  }
+  for (const [id, list] of byId) for (const [label, key] of [['성명', f => f.name], ['학년', f => f.grade], ['반', f => f.cls]])
+    for (const [f, others] of minority(list, key)) add(f.file, false, `같은 학번(${id}) 서식 중 ${label}이 ${q(others)}인 것도 있어요`);
+  for (const [name, list] of byName) for (const [f, others] of minority(list, f => f.id))
+    add(f.file, true, `같은 이름(${name}) 서식 중 학번이 ${q(others)}인 것도 있어요. 동명이인이 아니면 학번을 고쳐 주세요 (지금은 따로 세어져요)`);
+  const seen = new Map();
+  for (const f of forms) for (const r of f.rows) for (const d of r.dates) {
+    const k = `${studentKey(f)}|${r.key}|${d}`;
+    if (!seen.has(k)) seen.set(k, { subject: r.subject, d, files: new Set() });
+    seen.get(k).files.add(f.file);
+  }
+  for (const { subject, d, files } of seen.values()) if (files.size > 1) for (const file of files)
+    add(file, false, `${md(d)} ${subject}: 다른 서식에도 같은 날짜로 있어요 (한 번만 셌어요) — ${[...files].filter(x => x !== file).join(', ')}`);
+  return out;
 }
 
 const studentKey = f => f.id || f.name;

@@ -117,6 +117,16 @@
   .bar i { display:block; height:100%; width:0; position:relative; overflow:hidden; border-radius:inherit; background:linear-gradient(90deg,var(--accent),var(--teal)); transition:width .25s linear; }
   .bar i::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent); animation:shimmer 1.1s infinite; }
 
+  .checks { margin-top:12px; border:1px solid rgba(251,191,36,.28); border-radius:13px; background:rgba(251,191,36,.04); animation:rise .45s var(--ease) both; }
+  .checks-h { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 14px 10px; font-weight:700; }
+  .checks-h .ico { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:var(--amber); color:#0b0d12; font-weight:900; font-size:13px; }
+  .checks-list { max-height:360px; overflow:auto; padding:0 8px 6px; }
+  .chk { padding:10px 8px; border-top:1px solid var(--line); animation:rise .35s var(--ease) both; animation-delay:calc(var(--i) * 25ms); }
+  .chk .f { font-weight:600; font-size:14px; word-break:break-all; }
+  .chk .f small { color:var(--muted); font-weight:500; margin-right:6px; }
+  .chk ul { margin:5px 0 0; padding-left:20px; font-size:13.5px; color:#fcd77a; line-height:1.55; }
+  .chk li.red { color:#ffb4b4; } .chk li::marker { color:var(--amber); } .chk li.red::marker { color:var(--red); }
+  .checks .hint { margin:0; padding:8px 14px 12px; border-top:1px solid var(--line); }
   .savebar { position:sticky; bottom:14px; z-index:5; display:flex; align-items:center; gap:14px; margin-top:16px; padding:12px 14px; border-radius:14px;
     background:rgba(20,24,33,.86); backdrop-filter:blur(14px); border:1px solid var(--line2); box-shadow:0 16px 40px -16px rgba(0,0,0,.8); }
   .savebar .fname { color:var(--muted); font-size:13px; word-break:keep-all; }
@@ -176,6 +186,7 @@
     <p class="hint">예: 문서 › 2026학년도 › 기타 › <b>출석인정허가원</b> (3월·4월… 폴더가 들어 있는 폴더). 파일은 이 PC 밖으로 나가지 않아요.</p>
     <div id="scan" class="scan" hidden><div class="scan-t"><span id="scanText"></span><span id="scanPct"></span></div><div class="bar"><i id="scanBar"></i></div></div>
     <p id="scanMsg" class="msg ok" hidden></p>
+    <div id="checks"></div>
   </section>
 
   <section class="card" id="formBox" style="--d:2" hidden>
@@ -214,7 +225,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = fromDate(new Date());
 let root = null, forms = [], failed = [], counts = new Map(), template = null;
-let checked = new Set(), extras = [], students = new Map(), lastWarn = '';
+let checked = new Set(), extras = [], students = new Map(), lastWarn = '', checks = [], lastChecks = null;
 
 // ---------- 움직임 ----------
 function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
@@ -266,7 +277,7 @@ async function* walk(dir, path = '') {
   for await (const [name, h] of dir.entries()) {
     if (name.startsWith('~') || name.startsWith('.')) continue;
     if (h.kind === 'directory') yield* walk(h, path + name + '/');
-    else if (/\.hwpx$/i.test(name)) yield { h, file: path + name };
+    else if (/\.hwpx?$/i.test(name)) yield { h, file: path + name };
   }
 }
 
@@ -279,6 +290,7 @@ async function useFolder(handle) {
   forms = []; failed = []; template = null;
   let newest = null;
   for (const [i, { h, file }] of files.entries()) {
+    if (/\.hwp$/i.test(file)) { failed.push({ file, error: '옛 한글 형식(.hwp)이라 읽지 못해요. 한글에서 열어 hwpx로 다시 저장해 주세요' }); continue; }
     try {
       const f = await h.getFile();
       forms.push(await readForm(await f.arrayBuffer(), file));
@@ -294,13 +306,18 @@ async function useFolder(handle) {
   for (const f of [...forms].sort((a, b) => a.start.localeCompare(b.start))) students.set(f.name, f); // 같은 이름이면 가장 최근 서식 정보
   $('students').innerHTML = [...students.values()].map(f => `<option value="${esc(f.name)}">${esc(`${f.grade}학년 ${f.cls}반 ${f.id}`)}</option>`).join('');
 
+  checks = checkForms(forms, failed);
+  const nFiles = new Set(checks.map(c => c.file)).size;
+  const fixed = lastChecks !== null && lastChecks > nFiles ? ` 지난번보다 ${lastChecks - nFiles}개 줄었어요.` : '';
+  lastChecks = nFiles;
   setTimeout(() => { $('scan').hidden = true; }, 350);
   const m = $('scanMsg');
   m.hidden = false;
   m.className = template ? 'msg ok' : 'msg red';
   m.innerHTML = template
-    ? `<span><b>${esc(root.name)}</b> 폴더에서 서식 <b id="nForms">0</b>개를 읽었어요.` + (failed.length ? ` 읽지 못한 파일 ${failed.length}개는 아래 현황에 있어요.` : '') + '</span>'
+    ? `<span><b>${esc(root.name)}</b> 폴더에서 서식 <b id="nForms">0</b>개를 읽었어요. ` + (nFiles ? `확인이 필요한 서식 ${nFiles}개는 바로 아래에 있어요.` : '확인이 필요한 서식은 없어요.') + fixed + '</span>'
     : '이 폴더에서 읽을 수 있는 출석인정허가원(hwpx)을 찾지 못했어요. 서식 틀로 쓸 hwpx가 하나 이상 있어야 해요.';
+  renderChecks();
   if (template) countUp($('nForms'), forms.length);
   $('step1').textContent = template ? '✓' : '1';
   $('step1').classList.toggle('done', !!template);
@@ -418,6 +435,12 @@ function refresh() {
   const s = $('start').value, e = $('end').value || s;
   const same = forms.filter(f => studentKey(f) === stuKey() && f.start <= e && f.end >= s);
   if (same.length && !dup.length) msgs.push(['yel', `이 학생은 이 기간에 이미 낸 서식이 있어요: ${same.map(f => f.file).join(', ')}`]);
+  const nm = $('name').value.replace(/\s/g, '');
+  const mine = new Set(checks.filter(c => c.red).map(c => c.file).filter(file => {
+    const f = forms.find(x => x.file === file);
+    return (f && (studentKey(f) === stuKey() || f.name === nm)) || fileNameInfo(file).name === nm;
+  }));
+  if (nm && mine.size) msgs.push(['yel', `이 학생 서식 중 횟수에 영향이 있는 문제가 있어 횟수가 실제와 다를 수 있어요(위 "확인이 필요한 서식" 참고): ${[...mine].join(', ')}`]);
   const warn = msgs.map(([c, t]) => `<p class="msg ${c}">${esc(t)}</p>`).join('');
   if (warn !== lastWarn) {
     $('warn').innerHTML = lastWarn = warn;
@@ -474,6 +497,25 @@ async function save() {
   btn.classList.remove('busy'); btn.textContent = '서식 만들어 저장';
 }
 
+// ---------- 확인이 필요한 서식 ----------
+const monthOrder = file => { const m = fileNameInfo(file).month; return m ? (m >= 3 ? m : m + 12) : 0; };
+function renderChecks() {
+  const byFile = new Map();
+  for (const c of checks) byFile.set(c.file, [...(byFile.get(c.file) || []), c]);
+  // 횟수에 영향이 있는 서식 먼저, 그다음 최근 달부터
+  const files = [...byFile].sort(([a, x], [b, y]) => y.some(c => c.red) - x.some(c => c.red) || monthOrder(b) - monthOrder(a) || a.localeCompare(b));
+  const nRed = files.filter(([, l]) => l.some(c => c.red)).length;
+  $('checks').innerHTML = files.length ? `<div class="checks">
+    <div class="checks-h"><span class="ico">!</span>확인이 필요한 서식 ${files.length}개
+      ${nRed ? `<span class="tag red">횟수에 영향 ${nRed}</span>` : ''}${files.length - nRed ? `<span class="tag yel">내용 확인 ${files.length - nRed}</span>` : ''}</div>
+    <div class="checks-list">${files.map(([file, list], i) => {
+      const segs = file.split('/'), base = segs.pop();
+      return `<div class="chk" style="--i:${Math.min(i, 20)}"><div class="f">${segs.length ? `<small>${esc(segs.join(' › '))}</small>` : ''}${esc(base)}</div>
+        <ul>${list.map(c => `<li class="${c.red ? 'red' : ''}">${esc(c.msg)}</li>`).join('')}</ul></div>`;
+    }).join('')}</div>
+    <p class="hint"><b>빨강</b>은 횟수에서 빠지거나 따로 세어지는 문제, <b>노랑</b>은 내용이 서로 맞지 않는 곳이에요. 한글에서 고친 뒤 위 <b>다시 읽기</b>를 누르면 목록이 바뀌어요.</p></div>` : '';
+}
+
 // ---------- 현황 ----------
 function renderSemesters() {
   const sems = [...new Set([...counts.values()].map(e => e.sem))].sort().reverse();
@@ -487,9 +529,6 @@ function renderStatus() {
   const sem = $('sem').value;
   const list = [...counts.values()].filter(e => e.sem === sem && e.dates.size >= MAX_PER_SUBJECT)
     .sort((a, b) => b.dates.size - a.dates.size || a.student.name.localeCompare(b.student.name));
-  const overlaps = [...counts.values()].filter(e => e.sem === sem).flatMap(e =>
-    [...e.dates].filter(([, files]) => new Set(files).size > 1).map(([d, files]) => ({ e, d, files: [...new Set(files)] })));
-  const problems = forms.filter(f => f.problems.length);
   const nOver = list.filter(e => e.dates.size > MAX_PER_SUBJECT).length;
   $('status').innerHTML =
     `<div class="stats"><div class="stat"><span>이 학기 서식</span><b data-n="${forms.filter(f => semester(f.start) === sem).length}">0</b></div>
@@ -500,10 +539,7 @@ function renderStatus() {
       const c = e.dates.size > MAX_PER_SUBJECT ? 'red' : 'yel';
       return `<tr class="row ${c}" style="--i:${Math.min(i, 20)}"><td>${esc(e.student.name)}</td><td>${esc(e.student.id)}</td><td>${esc(e.subject)}</td>
         <td><span class="cnt ${c}">${e.dates.size}회</span></td><td>${[...e.dates.keys()].sort().map(md).join(', ')}</td></tr>`;
-    }).join('') || `<tr class="row"><td colspan="5" style="color:var(--dim)">2회에 닿은 과목이 없어요.</td></tr>`) + `</table>` +
-    (overlaps.length ? `<p class="msg red"><span>같은 날짜·같은 과목이 서식 두 장 이상에 있어요(한 번만 셌어요):<br>${overlaps.map(o => esc(`${o.e.student.name} ${o.e.subject} ${md(o.d)} — ${o.files.join(' / ')}`)).join('<br>')}</span></p>` : '') +
-    (problems.length ? `<details><summary>내용을 확인해 볼 서식 ${problems.length}개</summary><ul>${problems.map(f => `<li>${esc(f.file)}: ${esc(f.problems.join(' / '))}</li>`).join('')}</ul></details>` : '') +
-    (failed.length ? `<details open><summary>읽지 못한 파일 ${failed.length}개 (횟수에 안 들어감)</summary><ul>${failed.map(f => `<li>${esc(f.file)}: ${esc(f.error)}</li>`).join('')}</ul></details>` : '');
+    }).join('') || `<tr class="row"><td colspan="5" style="color:var(--dim)">2회에 닿은 과목이 없어요.</td></tr>`) + `</table>`;
   $('status').querySelectorAll('[data-n]').forEach(b => countUp(b, +b.dataset.n));
 }
 

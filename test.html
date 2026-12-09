@@ -36,6 +36,24 @@ eq('파일 이름(하루)', fileNameFor({ name: '홍길동', start: '2026-12-08'
 eq('파일 이름(기간)', fileNameFor({ name: '김철수', start: '2026-12-07', end: '2026-12-22' }), '2026학년도 12월 출석인정허가원 양식(김철수 ,7~22일).hwpx');
 eq('파일 이름(1~2월은 전 학년도)', fileNameFor({ name: '가', start: '2027-02-03', end: '2027-02-03' }), '2026학년도 2월 출석인정허가원 양식(가 ,3일).hwpx');
 
+eq('파일 이름 읽기(양식)', fileNameInfo('10월/2026학년도 10월 출석인정허가원 양식(홍길동 ,14일).hwpx'), { name: '홍길동', month: 10, days: [14] });
+eq('파일 이름 읽기(밑줄·폴더 달)', fileNameInfo('3월/2026학년도 출석인정허가원_김철수(17~20).hwpx'), { name: '김철수', month: 3, days: [17, 20] });
+eq('파일 이름 읽기(끝 번호 무시)', fileNameInfo('2026학년도 12월 출석인정허가원 양식(가나다 ,8일) (2).hwpx'), { name: '가나다', month: 12, days: [8] });
+const ff = (file, o = {}) => ({ file, name: '홍길동', id: '2099000001', grade: '2', cls: 'A', start: '2026-12-08', end: '2026-12-08', problems: [], rows: [{ subject: '3D모델링', key: '3D모델링', dates: [o.start || '2026-12-08'] }], ...o });
+const sameName = (d) => checkForms([ff('12월/' + fileNameFor(d), d)], []);
+eq('만든 서식 이름은 문제 없음(하루)', sameName({ name: '홍길동', start: '2026-12-08', end: '2026-12-08' }), []);
+eq('만든 서식 이름은 문제 없음(기간)', sameName({ name: '홍길동', start: '2026-12-07', end: '2026-12-22' }), []);
+eq('만든 서식 이름은 문제 없음(달 넘김)', sameName({ name: '홍길동', start: '2026-11-30', end: '2026-12-02' }), []);
+const ck = checkForms([
+  ff('12월/2026학년도 12월 출석인정허가원 양식(김철수 ,8일).hwpx'),                // 파일 이름의 성명이 다름
+  ff('12월/2026학년도 12월 출석인정허가원 양식(홍길동 ,9일).hwpx'),                // 날짜 다름 + 12/8 3D모델링 겹침
+  ff('12월/2026학년도 12월 출석인정허가원 양식(홍길동 ,15일).hwpx', { id: '2099000002', start: '2026-12-15', end: '2026-12-15' }), // 같은 이름 다른 학번
+], [{ file: '12월/깨진.hwpx', error: 'End of data reached' }]);
+const has = (file, re) => ck.some(c => c.file.includes(file) && re.test(c.msg));
+eq('찾는 것들', [has('김철수', /성명은 "홍길동"/), has('9일', /날짜\(12월 9일\)/), has('9일', /12\/8 3D모델링: 다른 서식/), has('15일', /학번이 "2099000001"/), has('깨진', /열 수 없어요/)], [true, true, true, true, true]);
+eq('횟수에 영향 표시(빨강)', [...new Set(ck.filter(c => c.red).map(c => c.file))].sort(),
+  ['12월/2026학년도 12월 출석인정허가원 양식(김철수 ,8일).hwpx', '12월/2026학년도 12월 출석인정허가원 양식(홍길동 ,15일).hwpx', '12월/깨진.hwpx'].sort());
+
 const fail = results.filter(r => r.startsWith('FAIL')).length;
 document.getElementById('out').textContent = `${fail ? `실패 ${fail}개` : '모두 통과'} (${results.length}개)\n\n` + results.join('\n');
 </script>
